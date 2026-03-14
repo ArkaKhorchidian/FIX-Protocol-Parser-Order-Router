@@ -1,0 +1,69 @@
+# FIX 4.2 sample session transcript — human-readable reference
+# Format: pipe-separated fields (| = SOH 0x01)
+# Feed this file to: ./fix_replay data/sample_session.txt
+#
+# Session flow:
+#   1. BROKER connects and sends Logon (A)
+#   2. VENUE responds with Logon (A)
+#   3. BROKER sends NewOrderSingle (D) for AAPL BUY 100 @ 150.00
+#   4. VENUE sends ExecutionReport (8): New
+#   5. VENUE sends ExecutionReport (8): Filled
+#   6. BROKER sends NewOrderSingle (D) for MSFT SELL 200 @ 420.00
+#   7. VENUE sends ExecutionReport (8): New
+#   8. VENUE sends ExecutionReport (8): Partially Filled (100/200)
+#   9. BROKER sends OrderCancelRequest (F) for MSFT order
+#  10. VENUE sends OrderCancelReject (9)  -- cannot cancel partially filled
+#  11. VENUE sends ExecutionReport (8): Filled (remainder)
+#  12. BROKER sends Heartbeat (0)
+#  13. VENUE sends TestRequest (1)
+#  14. BROKER sends Heartbeat (0) echoing TestReqID
+#  15. BROKER sends Logout (5)
+#  16. VENUE sends Logout (5) response
+
+# ── 1. Logon from BROKER ──────────────────────────────────────────────────────
+8=FIX.4.2|9=73|35=A|49=BROKER|56=VENUE|34=1|52=20240101-09:30:00.000|98=0|108=30|10=XXX|
+
+# ── 2. Logon response from VENUE ──────────────────────────────────────────────
+8=FIX.4.2|9=73|35=A|49=VENUE|56=BROKER|34=1|52=20240101-09:30:00.001|98=0|108=30|10=XXX|
+
+# ── 3. NewOrderSingle: AAPL BUY 100 @ 150.00 ─────────────────────────────────
+8=FIX.4.2|9=155|35=D|49=BROKER|56=VENUE|34=2|52=20240101-09:30:01.000|11=BROKER_00000001|55=AAPL|54=1|60=20240101-09:30:01.000|38=100|40=2|44=150.00|59=0|10=XXX|
+
+# ── 4. ExecutionReport: AAPL New ─────────────────────────────────────────────
+8=FIX.4.2|9=168|35=8|49=VENUE|56=BROKER|34=2|52=20240101-09:30:01.001|11=BROKER_00000001|37=VORD00001|17=EXEC00001A|150=0|39=0|55=AAPL|54=1|151=100|14=0|6=0|10=XXX|
+
+# ── 5. ExecutionReport: AAPL Filled ─────────────────────────────────────────
+8=FIX.4.2|9=176|35=8|49=VENUE|56=BROKER|34=3|52=20240101-09:30:01.050|11=BROKER_00000001|37=VORD00001|17=EXEC00001B|150=2|39=2|55=AAPL|54=1|151=0|14=100|6=150.00|10=XXX|
+
+# ── 6. NewOrderSingle: MSFT SELL 200 @ 420.00 ────────────────────────────────
+8=FIX.4.2|9=156|35=D|49=BROKER|56=VENUE|34=3|52=20240101-09:30:02.000|11=BROKER_00000002|55=MSFT|54=2|60=20240101-09:30:02.000|38=200|40=2|44=420.00|59=0|10=XXX|
+
+# ── 7. ExecutionReport: MSFT New ─────────────────────────────────────────────
+8=FIX.4.2|9=168|35=8|49=VENUE|56=BROKER|34=4|52=20240101-09:30:02.001|11=BROKER_00000002|37=VORD00002|17=EXEC00002A|150=0|39=0|55=MSFT|54=2|151=200|14=0|6=0|10=XXX|
+
+# ── 8. ExecutionReport: MSFT Partially Filled (100/200) ──────────────────────
+8=FIX.4.2|9=179|35=8|49=VENUE|56=BROKER|34=5|52=20240101-09:30:02.100|11=BROKER_00000002|37=VORD00002|17=EXEC00002B|150=1|39=1|55=MSFT|54=2|151=100|14=100|6=419.95|10=XXX|
+
+# ── 9. OrderCancelRequest for MSFT ────────────────────────────────────────────
+8=FIX.4.2|9=129|35=F|49=BROKER|56=VENUE|34=4|52=20240101-09:30:02.200|11=BROKER_00000003|41=BROKER_00000002|55=MSFT|60=20240101-09:30:02.200|10=XXX|
+
+# ── 10. OrderCancelReject: cannot cancel partially filled order ───────────────
+8=FIX.4.2|9=143|35=9|49=VENUE|56=BROKER|34=6|52=20240101-09:30:02.201|11=BROKER_00000003|41=BROKER_00000002|39=1|102=0|434=1|58=Too late to cancel|10=XXX|
+
+# ── 11. ExecutionReport: MSFT Filled (remainder) ─────────────────────────────
+8=FIX.4.2|9=180|35=8|49=VENUE|56=BROKER|34=7|52=20240101-09:30:02.500|11=BROKER_00000002|37=VORD00002|17=EXEC00002C|150=2|39=2|55=MSFT|54=2|151=0|14=200|6=420.00|10=XXX|
+
+# ── 12. Heartbeat from BROKER ────────────────────────────────────────────────
+8=FIX.4.2|9=52|35=0|49=BROKER|56=VENUE|34=5|52=20240101-10:00:00.000|10=XXX|
+
+# ── 13. TestRequest from VENUE ────────────────────────────────────────────────
+8=FIX.4.2|9=70|35=1|49=VENUE|56=BROKER|34=8|52=20240101-10:00:15.000|112=TESTREQ001|10=XXX|
+
+# ── 14. Heartbeat response from BROKER (echoes TestReqID) ────────────────────
+8=FIX.4.2|9=70|35=0|49=BROKER|56=VENUE|34=6|52=20240101-10:00:15.010|112=TESTREQ001|10=XXX|
+
+# ── 15. Logout from BROKER ───────────────────────────────────────────────────
+8=FIX.4.2|9=65|35=5|49=BROKER|56=VENUE|34=7|52=20240101-16:00:00.000|58=End of day|10=XXX|
+
+# ── 16. Logout response from VENUE ───────────────────────────────────────────
+8=FIX.4.2|9=62|35=5|49=VENUE|56=BROKER|34=9|52=20240101-16:00:00.001|58=Acknowledged|10=XXX|

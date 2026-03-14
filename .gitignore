@@ -1,0 +1,44 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+Makefile
+CTestTestfile.cmake
+_deps/
+
+# Compiled output
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+
+# Tools (built binaries)
+fix_replay
+fix_gen
+fix_tests
+
+# IDE and editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# macOS metadata
+__MACOSX/
+
+# Address / UB sanitizer logs
+*.asan.log
+*.ubsan.log
+
+# Generated test output
+/tmp/*.fix
+/tmp/*.txt
