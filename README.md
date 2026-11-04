@@ -73,9 +73,9 @@ TCP socket bytes
 ```
 
 For the full connectivity-to-matching picture, the order router connects to the
-[lockfree-spsc](https://github.com/) queue (repo 6) as the inbound message queue
+[lock-free SPSC](https://github.com/ArkaKhorchidian/Lock-Free-Queue-SPSC-Ring-Buffer) queue as the inbound message queue
 between the TCP receive thread and the parser thread, and the routed orders feed
-into the [lob-simulator](https://github.com/) matching engine (repo 1).
+into the [limit order book simulator](https://github.com/ArkaKhorchidian/Limit-Order-Book-Simulator) matching engine.
 
 ---
 
