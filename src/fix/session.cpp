@@ -68,6 +68,16 @@ void FIXSession::on_timer(std::chrono::steady_clock::time_point now) {
         return;
     }
 
+    if (state_ == State::LogoutSent) {
+        // FIX 4.2 spec §4.4: if no Logout response within HeartBtInt, force disconnect.
+        // (Checked before the Active-only timers below, which return early.)
+        auto since_logout = duration_cast<seconds>(now - last_send_time_).count();
+        if (since_logout >= cfg_.heartbeat_interval_secs) {
+            do_disconnect("Logout response timeout");
+        }
+        return;
+    }
+
     if (state_ != State::Active) return;
 
     auto since_send = duration_cast<seconds>(now - last_send_time_).count();
@@ -96,14 +106,6 @@ void FIXSession::on_timer(std::chrono::steady_clock::time_point now) {
         if (since_test >= cfg_.heartbeat_interval_secs) {
             spdlog::error("[FIXSession] TestRequest not answered — disconnecting");
             do_disconnect("TestRequest unanswered");
-        }
-    }
-
-    if (state_ == State::LogoutSent) {
-        // FIX 4.2 spec §4.4: if no Logout response within HeartBtInt, force disconnect.
-        auto since_logout = duration_cast<seconds>(now - last_send_time_).count();
-        if (since_logout >= cfg_.heartbeat_interval_secs) {
-            do_disconnect("Logout response timeout");
         }
     }
 }
