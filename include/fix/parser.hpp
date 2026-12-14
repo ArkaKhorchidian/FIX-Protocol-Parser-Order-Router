@@ -21,7 +21,7 @@
 // Phase 2 — Tag extraction:
 //   Split on SOH; split each field on the first '='; build the tag→value store.
 //
-// The parser never throws.  All errors are returned via std::expected.
+// The parser never throws.  All errors are returned via fixutil::expected.
 // It accumulates partial messages across feed() calls (e.g. when a TCP segment
 // boundary falls inside a FIX message).
 
@@ -94,7 +94,7 @@ private:
     ///
     /// On success or hard failure, the consumed bytes are removed from buf_.
     /// On IncompleteMessage, buf_ is unchanged.
-    std::expected<FIXMessage, ParseError> try_parse_one();
+    fixutil::expected<FIXMessage, ParseError> try_parse_one();
 
     /// Phase 1a: validate BodyLength field against actual body byte count.
     [[nodiscard]] bool do_validate_body_length(std::string_view msg) const noexcept;
@@ -105,7 +105,7 @@ private:
     /// Phase 2: extract tag-value pairs from a validated raw message string.
     /// Mutates @p msg to populate its tag store.
     /// Returns an error if any required field is missing or malformed.
-    std::expected<FIXMessage, ParseError> extract_fields(std::string raw_msg);
+    fixutil::expected<FIXMessage, ParseError> extract_fields(std::string raw_msg);
 };
 
 } // namespace fix

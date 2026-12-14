@@ -55,14 +55,14 @@ std::vector<FIXMessage> FIXParser::feed(
 
 // ── Internal: try_parse_one ────────────────────────────────────────────────────
 
-std::expected<FIXMessage, ParseError> FIXParser::try_parse_one() {
+fixutil::expected<FIXMessage, ParseError> FIXParser::try_parse_one() {
     // Phase 1a: locate BeginString at the start of buf_.
     if (buf_.size() < kBeginStringField.size()) {
-        return std::unexpected(ParseError::incomplete());
+        return fixutil::unexpected(ParseError::incomplete());
     }
 
     if (buf_.substr(0, kBeginStringField.size()) != kBeginStringField) {
-        return std::unexpected(ParseError::from(
+        return fixutil::unexpected(ParseError::from(
             ParseErrorCode::MissingBeginString,
             "Buffer does not start with 8=FIX.4.2\\x01"));
     }
@@ -71,20 +71,20 @@ std::expected<FIXMessage, ParseError> FIXParser::try_parse_one() {
     // We search for "\x0110=" then skip 3 digits and the trailing SOH.
     auto cs_prefix_pos = buf_.find(kChecksumPrefix);
     if (cs_prefix_pos == std::string::npos) {
-        return std::unexpected(ParseError::incomplete());
+        return fixutil::unexpected(ParseError::incomplete());
     }
 
     // Checksum value starts at cs_prefix_pos + len("\x0110=") = cs_prefix_pos + 4
     std::size_t cs_val_start = cs_prefix_pos + kChecksumPrefix.size();
     // Need at least 3 digits + SOH after "10=".
     if (buf_.size() < cs_val_start + 4) {
-        return std::unexpected(ParseError::incomplete());
+        return fixutil::unexpected(ParseError::incomplete());
     }
 
     // Find the SOH that ends the checksum field.
     auto cs_soh = buf_.find(SOH, cs_val_start);
     if (cs_soh == std::string::npos) {
-        return std::unexpected(ParseError::incomplete());
+        return fixutil::unexpected(ParseError::incomplete());
     }
 
     // Full message is buf_[0 .. cs_soh] inclusive.
@@ -96,14 +96,14 @@ std::expected<FIXMessage, ParseError> FIXParser::try_parse_one() {
 
     // Phase 1c: validate BodyLength (tag 9).
     if (!do_validate_body_length(raw_msg)) {
-        return std::unexpected(ParseError::from(
+        return fixutil::unexpected(ParseError::from(
             ParseErrorCode::InvalidBodyLength,
             "BodyLength (tag 9) does not match actual body byte count"));
     }
 
     // Phase 1d: validate CheckSum (tag 10).
     if (!do_validate_checksum(raw_msg)) {
-        return std::unexpected(ParseError::from(
+        return fixutil::unexpected(ParseError::from(
             ParseErrorCode::InvalidChecksum,
             "CheckSum (tag 10) does not match computed checksum"));
     }
@@ -126,21 +126,21 @@ bool FIXParser::do_validate_checksum(std::string_view msg) const noexcept {
 
 // ── Phase 2: tag-value extraction ─────────────────────────────────────────────
 
-std::expected<FIXMessage, ParseError> FIXParser::extract_fields(std::string raw_msg) {
+fixutil::expected<FIXMessage, ParseError> FIXParser::extract_fields(std::string raw_msg) {
     FIXMessage msg;
     msg.set_raw(std::move(raw_msg));
     msg.reindex();
 
     // Require MsgType (tag 35).
     if (!msg.has(tag::MsgType)) {
-        return std::unexpected(ParseError::from(
+        return fixutil::unexpected(ParseError::from(
             ParseErrorCode::MissingMsgType,
             "MsgType (tag 35) absent from message"));
     }
 
     // Require BeginString to be "FIX.4.2".
     if (msg.get(tag::BeginString) != "FIX.4.2") {
-        return std::unexpected(ParseError::from(
+        return fixutil::unexpected(ParseError::from(
             ParseErrorCode::InvalidBeginString,
             std::string("BeginString is '") + std::string(msg.get(tag::BeginString)) + "', expected FIX.4.2"));
     }
@@ -154,7 +154,7 @@ std::expected<FIXMessage, ParseError> FIXParser::extract_fields(std::string raw_
     std::size_t field_start = (prev_soh == std::string_view::npos) ? 0 : prev_soh + 1;
     std::string_view last_field = raw.substr(field_start, last_soh - field_start);
     if (last_field.size() < 3 || last_field.substr(0, 3) != "10=") {
-        return std::unexpected(ParseError::from(
+        return fixutil::unexpected(ParseError::from(
             ParseErrorCode::MalformedTrailer,
             "Tag 10 (CheckSum) is not the last field in the message"));
     }

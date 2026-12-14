@@ -1,12 +1,26 @@
 #pragma once
-// Minimal std::expected<T,E> polyfill for compilers that lack C++23 support.
-// Drop-in replacement: same API as P0323R12 std::expected.
-// Replace with <expected> and std::expected once your toolchain supports it.
-#include <variant>
-#include <stdexcept>
+// Minimal expected<T,E> polyfill for compilers that lack C++23 std::expected.
+//
+// The polyfill lives in namespace fixutil, not std: adding declarations to
+// namespace std is undefined behaviour, and in practice it breaks the build
+// on libstdc++, which still declares the deprecated `void std::unexpected()`
+// in C++20 mode ("'std::unexpected' redeclared as different kind of entity").
+// When the standard library provides std::expected it is used directly.
 #include <utility>
+#include <variant>
 
-namespace std {
+#if __has_include(<expected>)
+#include <expected>
+#endif
+
+namespace fixutil {
+
+#if defined(__cpp_lib_expected) && __cpp_lib_expected >= 202202L
+
+using std::expected;
+using std::unexpected;
+
+#else
 
 template<class E>
 struct unexpected {
@@ -35,4 +49,6 @@ public:
     E&&      error() &&       { return std::move(std::get<1>(v_).error_); }
 };
 
-} // namespace std
+#endif
+
+} // namespace fixutil
