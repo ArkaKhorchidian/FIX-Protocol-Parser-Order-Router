@@ -85,6 +85,28 @@ TEST(Parser, ValidNOS_AllRequiredFields) {
     EXPECT_EQ(results[0].get(tag::Price),    "150.00");
 }
 
+TEST(Message, OversizedTagNumberDoesNotAliasAnotherTag) {
+    // 4294967297 wraps to 1 (Account) in 32-bit arithmetic.
+    FIXMessage m;
+    m.set_raw(std::string("8=FIX.4.2\x01" "35=D\x01" "4294967297=EVIL\x01" "99999999999=X\x01"));
+    m.reindex();
+    EXPECT_FALSE(m.has(tag::Account));
+    EXPECT_EQ(m.get(tag::Account), "");
+    EXPECT_EQ(m.msg_type(), "D");
+}
+
+TEST(Message, OversizedMsgSeqNumIsInvalid) {
+    FIXMessage m;
+    m.set_raw(std::string("8=FIX.4.2\x01" "35=0\x01" "34=99999999999\x01"));
+    m.reindex();
+    EXPECT_EQ(m.seq_num(), -1) << "must not wrap to an arbitrary positive number";
+
+    FIXMessage ok;
+    ok.set_raw(std::string("8=FIX.4.2\x01" "35=0\x01" "34=2147483647\x01"));
+    ok.reindex();
+    EXPECT_EQ(ok.seq_num(), 2147483647);
+}
+
 // ── Parser: validation failures ───────────────────────────────────────────────
 
 TEST(Parser, InvalidChecksum_Rejected) {
