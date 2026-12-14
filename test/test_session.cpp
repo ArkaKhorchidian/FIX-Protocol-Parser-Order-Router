@@ -289,6 +289,39 @@ TEST(Session, TestRequest_EchoedAsHeartbeat) {
     EXPECT_EQ(msgs[0].get(tag::TestReqID), "MYTEST");
 }
 
+TEST(Session, AdminMessages_AdvanceExpectedSeqNumOnce) {
+    SessionHarness h;
+    h.session->connect();
+    h.feed_logon_response(1);
+    ASSERT_EQ(h.session->next_expected_inbound(), 2);
+
+    auto admin = [&](const char* type, int seq) {
+        std::vector<std::pair<int, std::string>> f = {
+            {tag::MsgType,     type},
+            {tag::SenderCompID,"VENUE"},
+            {tag::TargetCompID,"BROKER"},
+            {tag::MsgSeqNum,   std::to_string(seq)},
+            {tag::SendingTime, "20240101-09:30:01.000"},
+        };
+        if (std::string(type) == "1") f.push_back({tag::TestReqID, "T"});
+        if (std::string(type) == "2") {
+            f.push_back({tag::BeginSeqNo, "1"});
+            f.push_back({tag::EndSeqNo, "0"});
+        }
+        h.feed(make_session_msg(f));
+    };
+
+    admin("0", 2);  // Heartbeat
+    EXPECT_EQ(h.session->next_expected_inbound(), 3);
+    admin("1", 3);  // TestRequest
+    EXPECT_EQ(h.session->next_expected_inbound(), 4);
+    admin("2", 4);  // ResendRequest
+    EXPECT_EQ(h.session->next_expected_inbound(), 5);
+
+    // A contiguous sequence must never be treated as "too low".
+    EXPECT_EQ(h.session->state(), FIXSession::State::Active) << h.disconnect_reason;
+}
+
 // ── Logout ────────────────────────────────────────────────────────────────────
 
 TEST(Session, Logout_Received_SendsLogoutAndDisconnects) {
