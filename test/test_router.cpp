@@ -224,6 +224,46 @@ TEST(OrderRouter, OnExecutionReport_UpdatesOrderBook) {
     EXPECT_NO_THROW(router.on_execution_report(exec_msg));
 }
 
+TEST(OrderRouter, OnExecutionReport_MalformedNumbers_DoNotThrow) {
+    OrderRouter router("R");
+    OrderRouter::VenueConfig cfg;
+    cfg.name = "NASDAQ";
+    cfg.symbols = {"AAPL"};
+    router.add_venue(cfg);
+    NewOrder order;
+    order.symbol = "AAPL"; order.side = "1"; order.order_qty = 100; order.ord_type = "2"; order.price = 50.0;
+    ASSERT_TRUE(router.send_new_order(order));
+    const std::string id = "R_00000001";
+    ASSERT_NE(router.order_book().find(id), nullptr);
+
+    // A venue sending a non-numeric or out-of-range CumQty / LeavesQty / AvgPx
+    // must not throw out of the message callback (std::stod did).
+    auto with = [&](int t, const std::string& v) {
+        std::string body;
+        auto add = [&](int tg, const std::string& val) { body += std::to_string(tg) + "=" + val + SOH; };
+        add(tag::MsgType, "8");
+        add(tag::ClOrdID, id);
+        add(tag::ExecType, "1");
+        add(tag::OrdStatus, "1");
+        add(tag::CumQty, t == tag::CumQty ? v : "10");
+        add(tag::LeavesQty, t == tag::LeavesQty ? v : "90");
+        add(tag::AvgPx, t == tag::AvgPx ? v : "50.0");
+        FIXMessage m;
+        m.set_raw("8=FIX.4.2" + std::string(1, SOH) + body);
+        m.reindex();
+        return m;
+    };
+    EXPECT_NO_THROW(router.on_execution_report(with(tag::CumQty, "abc")));
+    EXPECT_NO_THROW(router.on_execution_report(with(tag::LeavesQty, "1e999")));
+    EXPECT_NO_THROW(router.on_execution_report(with(tag::AvgPx, "50.0x")));
+    // The garbage reports are ignored rather than applied.
+    EXPECT_EQ(router.order_book().find(id)->status, OrderStatus::PendingNew);
+
+    EXPECT_NO_THROW(router.on_execution_report(with(0, "")));
+    EXPECT_EQ(router.order_book().find(id)->status, OrderStatus::PartiallyFilled);
+    EXPECT_EQ(router.order_book().find(id)->cum_qty, 10.0);
+}
+
 TEST(OrderRouter, SendCancel_UnknownSymbol_ReturnsFalse) {
     OrderRouter router("R");
     EXPECT_FALSE(router.send_cancel("NEW_ID", "ORIG_ID", "ZZZZ"));

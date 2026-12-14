@@ -3,11 +3,27 @@
 #include "fix/msg_types.hpp"
 #include "util/time_utils.hpp"
 
+#include <charconv>
+#include <cmath>
 #include <format>
 #include <spdlog/spdlog.h>
 #include <stdexcept>
 
 namespace router {
+
+namespace {
+
+// Parse a FIX float field (Qty / Price). Empty means "absent" and yields 0.
+// Returns false for anything that is not entirely a finite decimal number.
+bool parse_fix_float(std::string_view sv, double& out) noexcept {
+    out = 0.0;
+    if (sv.empty()) return true;
+    const char* end = sv.data() + sv.size();
+    auto [ptr, ec] = std::from_chars(sv.data(), end, out, std::chars_format::fixed);
+    return ec == std::errc{} && ptr == end && std::isfinite(out);
+}
+
+} // namespace
 
 // ── OrderBookState implementation ─────────────────────────────────────────────
 
@@ -198,9 +214,16 @@ void OrderRouter::on_execution_report(const fix::FIXMessage& msg) {
     char exec_type  = exec_type_sv.empty()  ? '0' : exec_type_sv[0];
     char ord_status = ord_status_sv.empty() ? '0' : ord_status_sv[0];
 
-    double cum_qty    = cum_qty_sv.empty()    ? 0.0 : std::stod(std::string(cum_qty_sv));
-    double leaves_qty = leaves_qty_sv.empty() ? 0.0 : std::stod(std::string(leaves_qty_sv));
-    double avg_px     = avg_px_sv.empty()     ? 0.0 : std::stod(std::string(avg_px_sv));
+    // Venue input: never let a malformed number throw out of the session
+    // callback (std::stod throws on "abc" / "1e999" and accepts "50.0x").
+    double cum_qty = 0.0, leaves_qty = 0.0, avg_px = 0.0;
+    if (!parse_fix_float(cum_qty_sv, cum_qty) ||
+        !parse_fix_float(leaves_qty_sv, leaves_qty) ||
+        !parse_fix_float(avg_px_sv, avg_px)) {
+        spdlog::error("[OrderRouter] ExecutionReport for '{}' has a malformed CumQty/LeavesQty/AvgPx — ignored",
+                      cl_ord_id);
+        return;
+    }
 
     bool updated = order_book_.on_execution_report(
         cl_ord_id, exec_type, ord_status, cum_qty, leaves_qty, avg_px);
