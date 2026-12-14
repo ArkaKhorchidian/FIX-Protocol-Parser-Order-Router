@@ -211,6 +211,15 @@ private:
     /// onto an outbound message and assign the next seq num.
     void stamp_header(FIXMessage& msg);
 
+    /// Stamp header fields with an explicit MsgSeqNum (used for
+    /// retransmissions, which reuse an already-assigned sequence number).
+    void stamp_header(FIXMessage& msg, int seq_num);
+
+    /// FIX 4.2 §4.9: send a framed SequenceReset-GapFill (PossDupFlag=Y)
+    /// occupying MsgSeqNum @p begin_seq, telling the peer the next message
+    /// will be @p new_seq_no.  Does not consume an outbound sequence number.
+    void send_gap_fill(int begin_seq, int new_seq_no);
+
     /// Send a message via send_cb_ and record in message_store_.
     void send_message(FIXMessage& msg);
 
