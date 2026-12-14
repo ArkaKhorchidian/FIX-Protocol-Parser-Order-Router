@@ -4,6 +4,7 @@
 #include "fix/msg_types.hpp"
 #include "fix/checksum.hpp"
 #include "fix/message.hpp"
+#include "fix/parser.hpp"
 
 #include <gtest/gtest.h>
 #include <string>
@@ -227,6 +228,38 @@ TEST(OrderRouter, OnExecutionReport_UpdatesOrderBook) {
 TEST(OrderRouter, SendCancel_UnknownSymbol_ReturnsFalse) {
     OrderRouter router("R");
     EXPECT_FALSE(router.send_cancel("NEW_ID", "ORIG_ID", "ZZZZ"));
+}
+
+TEST(OrderRouter, SendCancel_IncludesRequiredSideAndOrderQty) {
+    OrderRouter router("R");
+    OrderRouter::VenueConfig cfg;
+    cfg.name = "NASDAQ";
+    cfg.symbols = {"AAPL"};
+    router.add_venue(cfg);
+    std::vector<std::string> sent;
+    router.venue_for_symbol("AAPL")->session().set_send_callback(
+        [&](const std::string& raw) { sent.push_back(raw); });
+
+    NewOrder order;
+    order.symbol = "AAPL"; order.side = "2"; order.order_qty = 300; order.ord_type = "2"; order.price = 50.0;
+    ASSERT_TRUE(router.send_new_order(order));
+    ASSERT_TRUE(router.send_cancel("CXL1", "R_00000001", "AAPL"));
+    ASSERT_EQ(sent.size(), 2u);
+
+    FIXParser p;
+    auto msgs = p.feed(std::span<const char>(sent.back().data(), sent.back().size()));
+    ASSERT_EQ(msgs.size(), 1u);
+    const auto& cxl = msgs[0];
+    EXPECT_EQ(cxl.msg_type(), "F");
+    EXPECT_EQ(cxl.get(tag::OrigClOrdID), "R_00000001");
+    // FIX 4.2 OrderCancelRequest: Side (54) is required, and OrderQty (38)
+    // (or CashOrderQty) must be present.
+    EXPECT_EQ(cxl.get(tag::Side), "2");
+    EXPECT_EQ(cxl.get(tag::OrderQty), "300");
+
+    // Without the original order there is nothing to build a valid cancel from.
+    EXPECT_FALSE(router.send_cancel("CXL2", "NOT_SENT", "AAPL"));
+    EXPECT_EQ(sent.size(), 2u);
 }
 
 TEST(OrderRouter, ExecReportCallback_Fires) {
