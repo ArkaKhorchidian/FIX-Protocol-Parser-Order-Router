@@ -176,10 +176,18 @@ bool OrderRouter::send_cancel(const std::string& cl_ord_id,
         return false;
     }
 
+    // FIX 4.2 OrderCancelRequest requires the original order's Side (54) and
+    // OrderQty (38), which only the tracked order can supply.
+    const PendingOrder* orig = order_book_.find(orig_cl_ord_id);
+    if (!orig) {
+        spdlog::error("[OrderRouter] Cancel for unknown order '{}'", orig_cl_ord_id);
+        return false;
+    }
+
     // Mark the original order as PendingCancel.
     order_book_.mark_pending_cancel(orig_cl_ord_id);
 
-    return do_send_cancel(*venue, cl_ord_id, orig_cl_ord_id, symbol);
+    return do_send_cancel(*venue, cl_ord_id, *orig, symbol);
 }
 
 void OrderRouter::on_execution_report(const fix::FIXMessage& msg) {
@@ -261,15 +269,20 @@ bool OrderRouter::do_send_new_order(Venue& venue,
 
 bool OrderRouter::do_send_cancel(Venue& venue,
                                   const std::string& cl_ord_id,
-                                  const std::string& orig_cl_ord_id,
+                                  const PendingOrder& orig,
                                   const std::string& symbol) {
     // Build FIX OrderCancelRequest (MsgType=F). FIX 4.2 spec §4.19.
+    // Required: OrigClOrdID, ClOrdID, Symbol, Side, TransactTime, and
+    // OrderQty (or CashOrderQty) = the order's total quantity.
+    const std::string& orig_cl_ord_id = orig.cl_ord_id;
     auto msg = fix::FIXMessage::make_outbound();
     msg.build_field(fix::tag::MsgType,      fix::msg_type::OrderCancelRequest);
     msg.build_field(fix::tag::ClOrdID,      cl_ord_id);
     msg.build_field(fix::tag::OrigClOrdID,  orig_cl_ord_id);
     msg.build_field(fix::tag::Symbol,       symbol);
+    msg.build_field(fix::tag::Side,         orig.side);
     msg.build_field(fix::tag::TransactTime, util::now_fix_timestamp());
+    msg.build_field(fix::tag::OrderQty,     std::format("{:.0f}", orig.order_qty));
 
     venue.session().send_app_message(msg);
 

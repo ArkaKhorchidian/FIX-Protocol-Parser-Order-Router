@@ -83,7 +83,9 @@ public:
     /// @param cl_ord_id       New ClOrdID for the cancel request.
     /// @param orig_cl_ord_id  ClOrdID of the order being cancelled.
     /// @param symbol          Symbol (used for venue routing).
-    /// @returns true if the request was dispatched.
+    /// @returns true if the request was dispatched; false if no venue is
+    ///          configured for @p symbol or @p orig_cl_ord_id is not a known
+    ///          order (its Side and OrderQty are required on the cancel).
     bool send_cancel(const std::string& cl_ord_id,
                      const std::string& orig_cl_ord_id,
                      const std::string& symbol);
@@ -119,10 +121,10 @@ private:
                            const std::string& cl_ord_id,
                            const NewOrder& order);
 
-    // Build and send a FIX OrderCancelRequest message.
+    // Build and send a FIX OrderCancelRequest message for @p orig.
     bool do_send_cancel(Venue& venue,
                         const std::string& cl_ord_id,
-                        const std::string& orig_cl_ord_id,
+                        const PendingOrder& orig,
                         const std::string& symbol);
 };
 
