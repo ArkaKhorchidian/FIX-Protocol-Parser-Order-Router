@@ -37,9 +37,16 @@ std::vector<FIXMessage> FIXParser::feed(
                 // Need more data — stop processing.
                 break;
             }
-            // Hard error: record and try to resync by discarding up to next BeginString.
+            // Hard error: record it.
             if (errors_out) {
                 errors_out->push_back(err);
+            }
+            // Validation failures (body length, checksum, fields, ...) have
+            // already removed the offending message from buf_, so whatever
+            // follows starts at buf_[0] and may be a valid message: parse it.
+            // Only garbage in front of a BeginString needs a resync.
+            if (err.code != ParseErrorCode::MissingBeginString) {
+                continue;
             }
             // Resync: find next "8=FIX" after position 1 in buf_.
             auto next = buf_.find("8=FIX", 1);
