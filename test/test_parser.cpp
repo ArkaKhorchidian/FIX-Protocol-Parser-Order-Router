@@ -185,6 +185,42 @@ TEST(Parser, TwoMessagesInOneFeed) {
     EXPECT_EQ(results[1].seq_num(), 2);
 }
 
+TEST(Parser, ValidMessageAfterRejectedOneIsKept) {
+    // A corrupt message must not take the next, valid message down with it.
+    FIXParser p;
+    std::string bad = valid_logon(1);
+    auto pos = bad.rfind("\x01" "10=");
+    ASSERT_NE(pos, std::string::npos);
+    bad[pos + 4] = (bad[pos + 4] == '0') ? '1' : '0';  // corrupt checksum
+    const std::string good = valid_logon(2);
+    const std::string stream = bad + good;
+
+    std::vector<ParseError> errors;
+    auto results = p.feed(std::span<const char>(stream.data(), stream.size()), &errors);
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_EQ(errors[0].code, ParseErrorCode::InvalidChecksum);
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(results[0].seq_num(), 2);
+    EXPECT_EQ(p.buffered_bytes(), 0u);
+}
+
+TEST(Parser, ValidMessageAfterRejectedOneInLaterFeedIsKept) {
+    FIXParser p;
+    std::string bad = valid_logon(1);
+    bad[bad.rfind("\x01" "10=") + 4] ^= 1;  // corrupt checksum
+    const std::string good = valid_logon(2);
+    // Corrupt message completes together with the first bytes of the next one.
+    const std::string first = bad + good.substr(0, 12);
+    const std::string rest = good.substr(12);
+
+    std::vector<ParseError> errors;
+    auto r1 = p.feed(std::span<const char>(first.data(), first.size()), &errors);
+    EXPECT_TRUE(r1.empty());
+    auto r2 = p.feed(std::span<const char>(rest.data(), rest.size()), &errors);
+    ASSERT_EQ(r2.size(), 1u);
+    EXPECT_EQ(r2[0].seq_num(), 2);
+}
+
 TEST(Parser, MessageSplitAcrossTwoFeeds) {
     FIXParser p;
     std::string msg = valid_logon(1);
