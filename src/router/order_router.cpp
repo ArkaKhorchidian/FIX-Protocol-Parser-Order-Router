@@ -188,6 +188,14 @@ void OrderRouter::on_execution_report(const fix::FIXMessage& msg) {
         spdlog::error("[OrderRouter] ExecutionReport missing ClOrdID (tag 11)");
         return;
     }
+    // FIX 4.2: reports answering a cancel (or cancel/replace) request carry
+    // that request's ClOrdID in tag 11 and the original order's ClOrdID in
+    // OrigClOrdID (tag 41). Cancel requests are not tracked as orders, so
+    // fall back to tag 41 to find the order the report is about.
+    if (!order_book_.find(cl_ord_id)) {
+        std::string orig(msg.get(fix::tag::OrigClOrdID));
+        if (!orig.empty() && order_book_.find(orig)) cl_ord_id = std::move(orig);
+    }
 
     std::string_view exec_type_sv  = msg.get(fix::tag::ExecType);
     std::string_view ord_status_sv = msg.get(fix::tag::OrdStatus);

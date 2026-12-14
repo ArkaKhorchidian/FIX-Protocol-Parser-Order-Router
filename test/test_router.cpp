@@ -248,3 +248,37 @@ TEST(OrderRouter, ExecReportCallback_Fires) {
     router.on_execution_report(exec_msg);
     EXPECT_FALSE(cb_fired); // Not in book — cb should not fire.
 }
+
+TEST(OrderRouter, CancelExecReport_UpdatesOriginalOrderViaOrigClOrdID) {
+    OrderRouter router("R");
+    OrderRouter::VenueConfig cfg;
+    cfg.name = "NASDAQ";
+    cfg.symbols = {"AAPL"};
+    router.add_venue(cfg);
+    NewOrder order;
+    order.symbol = "AAPL"; order.side = "1"; order.order_qty = 100; order.ord_type = "2"; order.price = 50.0;
+    ASSERT_TRUE(router.send_new_order(order));
+    const std::string orig = "R_00000001";
+    ASSERT_TRUE(router.send_cancel("CXL1", orig, "AAPL"));
+    ASSERT_EQ(router.order_book().find(orig)->status, OrderStatus::PendingCancel);
+
+    // FIX 4.2: the ExecutionReport confirming a cancel carries the cancel
+    // request's ClOrdID in tag 11 and the original order's in tag 41.
+    std::string body;
+    auto add = [&](int t, const std::string& v) { body += std::to_string(t) + "=" + v + SOH; };
+    add(tag::MsgType, "8");
+    add(tag::ClOrdID, "CXL1");
+    add(tag::OrigClOrdID, orig);
+    add(tag::ExecType, "4");
+    add(tag::OrdStatus, "4");
+    add(tag::CumQty, "0");
+    add(tag::LeavesQty, "0");
+    add(tag::AvgPx, "0");
+    FIXMessage msg;
+    msg.set_raw("8=FIX.4.2" + std::string(1, SOH) + body);
+    msg.reindex();
+
+    router.on_execution_report(msg);
+    EXPECT_EQ(router.order_book().find(orig)->status, OrderStatus::Cancelled);
+    EXPECT_EQ(router.order_book().active_count(), 0u);
+}
