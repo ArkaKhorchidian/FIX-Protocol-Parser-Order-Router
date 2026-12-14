@@ -317,8 +317,7 @@ void FIXSession::handle_resend_request(const FIXMessage& msg) {
         // We send the raw message with PossDupFlag and OrigSendingTime injected.
         // For simplicity, we send a SequenceReset-GapFill for any gaps.
         if (seq > last_replayed + 1) {
-            auto gap_fill = make_sequence_reset(seq, true);
-            if (send_cb_) send_cb_(gap_fill.raw());
+            send_gap_fill(last_replayed + 1, seq);
         }
 
         // Re-send stored raw message — in production, we'd stamp PossDupFlag=Y.
@@ -327,9 +326,10 @@ void FIXSession::handle_resend_request(const FIXMessage& msg) {
     }
 
     // If we couldn't satisfy the full range, send a SequenceReset-GapFill.
-    if (end_seq == 0 || last_replayed < end_seq) {
-        auto gap_fill = make_sequence_reset(next_outbound_seq_, true);
-        if (send_cb_) send_cb_(gap_fill.raw());
+    const int range_end = (end_seq == 0) ? next_outbound_seq_ - 1
+                                         : std::min(end_seq, next_outbound_seq_ - 1);
+    if (last_replayed < range_end) {
+        send_gap_fill(last_replayed + 1, range_end + 1);
     }
 
     ++next_expected_inbound_seq_;
@@ -423,6 +423,22 @@ bool FIXSession::validate_seq_num(const FIXMessage& msg) {
 // ── Internal: stamp_header ─────────────────────────────────────────────────────
 
 void FIXSession::stamp_header(FIXMessage& msg) {
+    stamp_header(msg, next_outbound_seq_);
+}
+
+void FIXSession::send_gap_fill(int begin_seq, int new_seq_no) {
+    // The gap fill takes the place of message begin_seq, so it carries that
+    // MsgSeqNum (not a new one) and PossDupFlag=Y. It must be a fully framed
+    // message: a bare "8=..35=4.." without BodyLength / CheckSum cannot be
+    // parsed by the peer and corrupts its framing of what follows.
+    auto msg = make_sequence_reset(new_seq_no, true);
+    msg.build_field(tag::PossDupFlag, "Y");
+    stamp_header(msg, begin_seq);
+    last_send_time_ = std::chrono::steady_clock::now();
+    if (send_cb_) send_cb_(msg.raw());
+}
+
+void FIXSession::stamp_header(FIXMessage& msg, int seq_num) {
     // Standard header fields (after BeginString, which is already set by make_outbound).
     // We rebuild raw_ in the correct FIX field order for outbound messages.
     // FIX 4.2 spec §3: BeginString, BodyLength, MsgType, SenderCompID, TargetCompID,
@@ -438,7 +454,7 @@ void FIXSession::stamp_header(FIXMessage& msg) {
     body += std::to_string(tag::MsgType) + "=" + msg_type_val + SOH;
     body += std::to_string(tag::SenderCompID) + "=" + cfg_.sender_comp_id + SOH;
     body += std::to_string(tag::TargetCompID) + "=" + cfg_.target_comp_id + SOH;
-    body += std::to_string(tag::MsgSeqNum) + "=" + std::to_string(next_outbound_seq_) + SOH;
+    body += std::to_string(tag::MsgSeqNum) + "=" + std::to_string(seq_num) + SOH;
     body += std::to_string(tag::SendingTime) + "=" + util::now_fix_timestamp() + SOH;
 
     // Append application-level fields from the message (skip session header tags

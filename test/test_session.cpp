@@ -205,6 +205,63 @@ TEST(Session, SeqNumTooLow_WithPossResend_Accepted) {
     EXPECT_EQ(h.session->state(), FIXSession::State::Active);
 }
 
+// ── ResendRequest handling ─────────────────────────────────────────────────────
+
+TEST(Session, ResendRequest_GapFillsAreFramedFIXMessages) {
+    SessionHarness h;
+    h.session->connect();
+    h.feed_logon_response(1);
+
+    // Send more application messages than the 256-entry message store keeps,
+    // so seqs 1..N are no longer available and must be gap-filled.
+    for (int i = 0; i < 300; ++i) {
+        auto m = FIXMessage::make_outbound();
+        m.build_field(tag::MsgType, "D");
+        m.build_field(tag::ClOrdID, "O" + std::to_string(i));
+        h.session->send_app_message(m);
+    }
+    const int next_out = h.session->next_outbound_seq();  // 302
+    const std::size_t before = h.sent_msgs.size();
+
+    h.feed(make_session_msg({
+        {tag::MsgType,     "2"},   // ResendRequest
+        {tag::SenderCompID,"VENUE"},
+        {tag::TargetCompID,"BROKER"},
+        {tag::MsgSeqNum,   "2"},
+        {tag::SendingTime, "20240101-09:30:01.000"},
+        {tag::BeginSeqNo,  "1"},
+        {tag::EndSeqNo,    "0"},
+    }));
+    ASSERT_GT(h.sent_msgs.size(), before);
+
+    // Every byte the session puts on the wire must be a complete, valid FIX
+    // message (BodyLength, MsgSeqNum, CheckSum ...).
+    std::vector<FIXMessage> out;
+    for (std::size_t i = before; i < h.sent_msgs.size(); ++i) {
+        FIXParser p;
+        std::vector<ParseError> errs;
+        auto msgs = p.feed(std::span<const char>(h.sent_msgs[i].data(), h.sent_msgs[i].size()), &errs);
+        ASSERT_EQ(msgs.size(), 1u) << "unframed message on the wire: " << h.sent_msgs[i];
+        EXPECT_TRUE(errs.empty());
+        EXPECT_EQ(p.buffered_bytes(), 0u);
+        out.push_back(std::move(msgs[0]));
+    }
+
+    // The first one gap-fills the messages no longer stored: it carries the
+    // first missing MsgSeqNum and points NewSeqNo at the first stored one.
+    const int first_stored = next_out - 256;
+    EXPECT_EQ(out.front().msg_type(), "4");
+    EXPECT_EQ(out.front().get(tag::MsgSeqNum), "1");
+    EXPECT_EQ(out.front().get(tag::NewSeqNo), std::to_string(first_stored));
+    EXPECT_EQ(out.front().get(tag::GapFillFlag), "Y");
+    EXPECT_EQ(out.front().get(tag::PossDupFlag), "Y");
+    // Then the stored messages, in order, up to the last one sent.
+    EXPECT_EQ(out.size(), 1u + 256u);
+    EXPECT_EQ(out.back().seq_num(), next_out - 1);
+    // Gap fills must not consume new outbound sequence numbers.
+    EXPECT_EQ(h.session->next_outbound_seq(), next_out);
+}
+
 // ── Heartbeat / TestRequest ────────────────────────────────────────────────────
 
 TEST(Session, TestRequest_EchoedAsHeartbeat) {
