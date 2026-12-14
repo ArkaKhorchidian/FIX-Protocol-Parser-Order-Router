@@ -338,3 +338,21 @@ TEST(Session, Timer_LogonTimeout_Disconnects) {
     EXPECT_EQ(h.session->state(), FIXSession::State::Disconnected);
     EXPECT_FALSE(h.disconnect_reason.empty());
 }
+
+TEST(Session, Timer_LogoutResponseTimeout_Disconnects) {
+    SessionHarness h;
+    h.session->connect();
+    h.feed_logon_response(1);
+    ASSERT_EQ(h.session->state(), FIXSession::State::Active);
+
+    h.session->disconnect("bye");
+    ASSERT_EQ(h.session->state(), FIXSession::State::LogoutSent);
+
+    // The counterparty never answers our Logout: after HeartBtInt (30 s) the
+    // session must give up and disconnect rather than wait forever.
+    auto future = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    h.session->on_timer(future);
+
+    EXPECT_EQ(h.session->state(), FIXSession::State::Disconnected);
+    EXPECT_FALSE(h.disconnect_reason.empty());
+}
