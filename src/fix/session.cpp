@@ -282,7 +282,7 @@ void FIXSession::handle_heartbeat(const FIXMessage& msg) {
             spdlog::debug("[FIXSession] TestRequest acknowledged via Heartbeat");
         }
     }
-    ++next_expected_inbound_seq_;
+    // MsgSeqNum was already consumed by validate_seq_num().
 }
 
 void FIXSession::handle_test_request(const FIXMessage& msg) {
@@ -290,7 +290,7 @@ void FIXSession::handle_test_request(const FIXMessage& msg) {
     auto test_req_id = msg.get(tag::TestReqID);
     auto hb = make_heartbeat(test_req_id);
     send_message(hb);
-    ++next_expected_inbound_seq_;
+    // MsgSeqNum was already consumed by validate_seq_num().
 }
 
 void FIXSession::handle_resend_request(const FIXMessage& msg) {
@@ -302,7 +302,6 @@ void FIXSession::handle_resend_request(const FIXMessage& msg) {
         end_seq   = std::stoi(std::string(msg.get(tag::EndSeqNo)));
     } catch (...) {
         spdlog::error("[FIXSession] Malformed ResendRequest — cannot parse BeginSeqNo/EndSeqNo");
-        ++next_expected_inbound_seq_;
         return;
     }
 
@@ -331,8 +330,7 @@ void FIXSession::handle_resend_request(const FIXMessage& msg) {
         auto gap_fill = make_sequence_reset(next_outbound_seq_, true);
         if (send_cb_) send_cb_(gap_fill.raw());
     }
-
-    ++next_expected_inbound_seq_;
+    // MsgSeqNum was already consumed by validate_seq_num().
 }
 
 void FIXSession::handle_sequence_reset(const FIXMessage& msg) {
