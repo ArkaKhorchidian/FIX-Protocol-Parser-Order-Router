@@ -4,9 +4,29 @@
 
 #include <algorithm>
 #include <format>
+#include <limits>
 #include <stdexcept>
 
 namespace fix {
+
+namespace {
+
+// Parse a non-empty string of ASCII digits as a non-negative int.
+// Returns -1 if it contains anything else or does not fit in an int:
+// wrapping (signed overflow, UB) could turn e.g. tag 4294967297 into tag 1.
+int parse_positive_int(std::string_view s) noexcept {
+    if (s.empty()) return -1;
+    int n = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') return -1;
+        const int d = c - '0';
+        if (n > (std::numeric_limits<int>::max() - d) / 10) return -1;
+        n = n * 10 + d;
+    }
+    return n;
+}
+
+} // namespace
 
 // ── Field storage ─────────────────────────────────────────────────────────────
 
@@ -70,11 +90,7 @@ void FIXMessage::reindex() {
             std::string_view val_str = field.substr(eq + 1);
 
             // Parse tag number.
-            int tag_num = 0;
-            for (char c : tag_str) {
-                if (c < '0' || c > '9') { tag_num = -1; break; }
-                tag_num = tag_num * 10 + (c - '0');
-            }
+            int tag_num = parse_positive_int(tag_str);
             if (tag_num > 0) {
                 // val_str points into raw_ — safe as long as raw_ is not modified.
                 store_tag(tag_num, val_str);
@@ -103,14 +119,7 @@ bool FIXMessage::has(int tag) const noexcept {
 }
 
 int FIXMessage::seq_num() const noexcept {
-    std::string_view sv = get(tag::MsgSeqNum);
-    if (sv.empty()) return -1;
-    int n = 0;
-    for (char c : sv) {
-        if (c < '0' || c > '9') return -1;
-        n = n * 10 + (c - '0');
-    }
-    return n;
+    return parse_positive_int(get(tag::MsgSeqNum));
 }
 
 std::size_t FIXMessage::tag_count() const noexcept {
